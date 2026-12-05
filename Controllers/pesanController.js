@@ -91,12 +91,36 @@ async function ambilPercakapan(req, res, next) {
 
         let filter;
         if (jenisObrolan === 'tim') {
-            if (!adalahAnggotaTim(timTarget, req.pengguna._id)) return next(errorHttp(403, 'Anda bukan anggota aktif tim ini'));
+            if (!adalahAnggotaTim(timTarget, req.pengguna._id)) {
+                return next(errorHttp(403, 'Anda bukan anggota aktif tim ini'));
+            }
             filter = { idTim: timTarget._id };
-            await Pesan.updateMany({ idTim: timTarget._id, dibacaOleh: { $ne: req.pengguna._id } }, { $addToSet: { dibacaOleh: req.pengguna._id } });
+            await Pesan.updateMany(
+                { idTim: timTarget._id, dibacaOleh: { $ne: req.pengguna._id } },
+                { $addToSet: { dibacaOleh: req.pengguna._id } }
+            );
+
+            const idAnggotaAktif = (timTarget.anggota || [])
+                .filter((a) => !a.status || a.status === 'aktif')
+                .map((a) => new mongoose.Types.ObjectId(a.pengguna));
+
+            if (idAnggotaAktif.length > 0) {
+                await Pesan.updateMany(
+                    { idTim: timTarget._id, sudahDibaca: false, dibacaOleh: { $all: idAnggotaAktif } },
+                    { $set: { sudahDibaca: true } }
+                );
+            }
         } else {
-            filter = { $or: [{ pengirim: req.pengguna._id, penerima: penggunaTarget._id }, { pengirim: penggunaTarget._id, penerima: req.pengguna._id }] };
-            await Pesan.updateMany({ pengirim: penggunaTarget._id, penerima: req.pengguna._id, sudahDibaca: false }, { $set: { sudahDibaca: true }, $addToSet: { dibacaOleh: req.pengguna._id } });
+            filter = {
+                $or: [
+                    { pengirim: req.pengguna._id, penerima: penggunaTarget._id },
+                    { pengirim: penggunaTarget._id, penerima: req.pengguna._id },
+                ],
+            };
+            await Pesan.updateMany(
+                { pengirim: penggunaTarget._id, penerima: req.pengguna._id, sudahDibaca: false },
+                { $set: { sudahDibaca: true }, $addToSet: { dibacaOleh: req.pengguna._id } }
+            );
         }
 
         const total = await Pesan.countDocuments(filter);
