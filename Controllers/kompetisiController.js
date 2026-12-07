@@ -1,7 +1,9 @@
 const mongoose = require('mongoose');
 const Kompetisi = require('../Models/Kompetisi');
+const Rekrutmen = require('../Models/Rekrutmen');
+const Tim = require('../Models/Tim');
 const { errorHttp } = require('../Middlewares/errorHandler');
-const { formatGalatMongoose, parseUrutan, parseKolom } = require('./penggunaController');
+const { formatGalatMongoose, parseUrutan, parseKolom, ambilTeksQuery } = require('./penggunaController');
 
 const URUTAN_KOMPETISI_DIIZINKAN = ['batasPendaftaran', 'tanggalMulaiDaftar', 'nama', 'kategori', 'status', 'createdAt'];
 const KOLOM_KOMPETISI_DIIZINKAN = ['nama', 'penyelenggara', 'deskripsi', 'kategori', 'totalHadiah', 'tanggalMulaiDaftar', 'batasPendaftaran', 'ukuranTim', 'status', 'disimpanOleh', 'dibuatOleh', 'createdAt', 'updatedAt'];
@@ -14,26 +16,33 @@ function formatKompetisi(item, idPenggunaAktif, pakaiProyeksi) {
     if (pakaiProyeksi) return item;
     const disimpanOleh = Array.isArray(item.disimpanOleh) ? item.disimpanOleh : [];
     const sudahDisimpan = idPenggunaAktif ? disimpanOleh.some((id) => String(id) === String(idPenggunaAktif)) : false;
-    return { ...item, jumlahSimpan: disimpanOleh.length, sudahDisimpan };
+    const { disimpanOleh: _hapus, ...sisa } = item;
+    return { ...sisa, jumlahSimpan: disimpanOleh.length, sudahDisimpan };
 }
 
 // GET /api/kompetisi (publik): daftar kompetisi/hackathon dengan filter, sort, fields, dan pagination
 async function ambilSemuaKompetisi(req, res, next) {
     try {
         const { kategori, cari, status = 'aktif', hanyaDisimpan, urutkan, sort, kolom, fields, halaman, page, batas, limit } = req.query;
+        const statusTeks = ambilTeksQuery(status) || 'aktif';
+        const kategoriTeks = ambilTeksQuery(kategori);
+        const cariTeks = ambilTeksQuery(cari);
 
         // 1. Filtering
         const filter = {};
-        if (status && status !== 'semua') {
-            if (!['aktif', 'arsip'].includes(status)) return next(errorHttp(400, "Parameter status harus 'aktif', 'arsip', atau 'semua'"));
-            filter.status = status;
+        if (statusTeks !== 'semua') {
+            if (!['aktif', 'arsip'].includes(statusTeks)) return next(errorHttp(400, "Parameter status harus 'aktif', 'arsip', atau 'semua'"));
+            filter.status = statusTeks;
         }
-        if (kategori && kategori.trim() !== '') filter.kategori = { $regex: amankanRegex(kategori.trim()), $options: 'i' };
-        if (cari && cari.trim() !== '') {
-            const regex = new RegExp(amankanRegex(cari.trim()), 'i');
+        if (kategoriTeks !== '') filter.kategori = { $regex: amankanRegex(kategoriTeks), $options: 'i' };
+        if (cariTeks !== '') {
+            const regex = new RegExp(amankanRegex(cariTeks), 'i');
             filter.$or = [{ nama: regex }, { penyelenggara: regex }, { deskripsi: regex }, { kategori: regex }];
         }
-        if ((hanyaDisimpan === 'true' || hanyaDisimpan === '1') && req.pengguna) filter.disimpanOleh = req.pengguna._id;
+        if (hanyaDisimpan === 'true' || hanyaDisimpan === '1') {
+            if (!req.pengguna) return next(errorHttp(401, 'Autentikasi diperlukan untuk melihat kompetisi yang disimpan'));
+            filter.disimpanOleh = req.pengguna._id;
+        }
 
         // 2. Pagination dengan batas maksimum
         const nomorHalaman = Math.max(1, parseInt(halaman || page || '1', 10) || 1);
@@ -48,7 +57,7 @@ async function ambilSemuaKompetisi(req, res, next) {
 
         let kueri = Kompetisi.find(filter).sort(urutan).skip((nomorHalaman - 1) * jumlahBatas).limit(jumlahBatas);
         // populate() hanya dipanggil bila tidak ada pemilihan kolom agar proyeksi tetap bersih
-        kueri = proyeksi ? kueri.select(proyeksi) : kueri.populate('dibuatOleh', 'namaLengkap email universitas');
+        kueri = proyeksi ? kueri.select(proyeksi) : kueri.populate('dibuatOleh', 'namaLengkap universitas');
 
         const daftar = await kueri.lean();
         const idAktif = req.pengguna ? req.pengguna._id : null;
@@ -66,7 +75,7 @@ async function ambilDetailKompetisi(req, res, next) {
         const { id } = req.params;
         if (!mongoose.Types.ObjectId.isValid(id)) return next(errorHttp(400, 'Format ID kompetisi tidak valid'));
 
-        const kompetisi = await Kompetisi.findById(id).populate('dibuatOleh', 'namaLengkap email universitas').lean();
+        const kompetisi = await Kompetisi.findById(id).populate('dibuatOleh', 'namaLengkap universitas').lean();
         if (!kompetisi) return next(errorHttp(404, 'Kompetisi tidak ditemukan'));
 
         const idAktif = req.pengguna ? req.pengguna._id : null;
@@ -126,6 +135,14 @@ async function hapusKompetisi(req, res, next) {
     try {
         const { id } = req.params;
         if (!mongoose.Types.ObjectId.isValid(id)) return next(errorHttp(400, 'Format ID kompetisi tidak valid'));
+
+        const [jumlahRekrutmen, jumlahTim] = await Promise.all([
+            Rekrutmen.countDocuments({ kompetisi: id }),
+            Tim.countDocuments({ kompetisi: id }),
+        ]);
+        if (jumlahRekrutmen > 0 || jumlahTim > 0) {
+            return next(errorHttp(409, "Kompetisi tidak dapat dihapus karena masih digunakan oleh rekrutmen atau tim. Ubah status menjadi 'arsip' saja."));
+        }
 
         const terhapus = await Kompetisi.findByIdAndDelete(id);
         if (!terhapus) return next(errorHttp(404, 'Kompetisi tidak ditemukan'));

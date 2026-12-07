@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const Notifikasi = require('../Models/Notifikasi');
 const { errorHttp } = require('../Middlewares/errorHandler');
-const { formatGalatMongoose, parseUrutan } = require('./penggunaController');
+const { formatGalatMongoose, parseUrutan, ambilTeksQuery } = require('./penggunaController');
 
 const URUTAN_NOTIFIKASI_DIIZINKAN = ['createdAt', 'tipe', 'sudahDibaca'];
 
@@ -14,10 +14,11 @@ async function ambilNotifikasi(req, res, next) {
         const filter = { penerima: req.pengguna._id };
         if (hanyaBelumDibaca === 'true' || hanyaBelumDibaca === '1') filter.sudahDibaca = false;
 
-        if (tipe && tipe.trim() !== '') {
+        const tipeTeks = ambilTeksQuery(tipe);
+        if (tipeTeks !== '') {
             const tipeValid = ['undangan_tim', 'status_lamaran', 'tenggat', 'sistem'];
-            if (!tipeValid.includes(tipe)) return next(errorHttp(400, `Parameter tipe harus salah satu dari: ${tipeValid.join(', ')}`));
-            filter.tipe = tipe;
+            if (!tipeValid.includes(tipeTeks)) return next(errorHttp(400, `Parameter tipe harus salah satu dari: ${tipeValid.join(', ')}`));
+            filter.tipe = tipeTeks;
         }
 
         // 2. Pagination dengan batas maksimum & 3. Sorting
@@ -44,7 +45,7 @@ async function tandaiDibaca(req, res, next) {
         const { id } = req.params;
         if (!mongoose.Types.ObjectId.isValid(id)) return next(errorHttp(400, 'Format ID notifikasi tidak valid'));
 
-        const notifikasi = await Notifikasi.findOneAndUpdate({ _id: id, penerima: req.pengguna._id }, { sudahDibaca: true }, { new: true });
+        const notifikasi = await Notifikasi.findOneAndUpdate({ _id: id, penerima: req.pengguna._id }, { sudahDibaca: true }, { returnDocument: 'after' });
         if (!notifikasi) return next(errorHttp(404, 'Notifikasi tidak ditemukan'));
 
         return res.status(200).json({ sukses: true, pesan: 'Notifikasi berhasil ditandai sudah dibaca', data: notifikasi });

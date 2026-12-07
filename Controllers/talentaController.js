@@ -86,8 +86,8 @@ function bandingkanUrutan(a, b, urutan) {
         const valB = b[kolom];
         if (valA === valB) continue;
         if (kolom === 'createdAt') return (new Date(valA) - new Date(valB)) * arah;
-        if (typeof valA === 'string' && typeof valB === 'string') return valA.localeCompare(valB) * arah;
-        return ((valA ?? 0) - (valB ?? 0)) * arah;
+        if (typeof valA === 'string' || typeof valB === 'string') return String(valA ?? '').localeCompare(String(valB ?? '')) * arah;
+        return ((Number(valA) || 0) - (Number(valB) || 0)) * arah;
     }
     return 0;
 }
@@ -96,19 +96,22 @@ function bandingkanUrutan(a, b, urutan) {
 async function temukanTalenta(req, res, next) {
     try {
         const { cari, keahlian, universitas, hanyaTersedia, skorMinimal, urutkan, sort, kolom, fields, halaman, page, batas, limit } = req.query;
+        const univTeks = typeof universitas === 'string' ? universitas.trim() : '';
+        const keahlianTeks = typeof keahlian === 'string' ? keahlian.trim() : '';
+        const cariTeks = typeof cari === 'string' ? cari.trim() : '';
 
         // 1. Filtering (kecualikan diri sendiri dan hanya peran mahasiswa)
         const filter = { _id: { $ne: req.pengguna._id }, peran: 'mahasiswa' };
         if (hanyaTersedia === 'true' || hanyaTersedia === '1') filter.tersedia = true;
-        if (universitas && universitas.trim() !== '') filter.universitas = { $regex: amankanRegex(universitas.trim()), $options: 'i' };
+        if (univTeks !== '') filter.universitas = { $regex: amankanRegex(univTeks), $options: 'i' };
 
-        if (keahlian && keahlian.trim() !== '') {
-            const daftarKeahlian = keahlian.split(',').map((s) => s.trim()).filter(Boolean);
+        if (keahlianTeks !== '') {
+            const daftarKeahlian = keahlianTeks.split(',').map((s) => s.trim()).filter(Boolean);
             if (daftarKeahlian.length > 0) filter.keahlian = { $in: daftarKeahlian.map((s) => new RegExp(`^${amankanRegex(s)}$`, 'i')) };
         }
 
-        if (cari && cari.trim() !== '') {
-            const regex = new RegExp(amankanRegex(cari.trim()), 'i');
+        if (cariTeks !== '') {
+            const regex = new RegExp(amankanRegex(cariTeks), 'i');
             filter.$or = [{ namaLengkap: regex }, { bio: regex }, { spesialisasi: regex }, { universitas: regex }, { fakultas: regex }, { jurusan: regex }, { keahlian: regex }];
         }
 

@@ -35,6 +35,7 @@ const skemaPengguna = new Schema({
     portofolio: { type: [skemaPortofolio], default: [] },
     riwayatKompetisi: { type: [skemaRiwayatKompetisi], default: [] },
     jumlahDukungan: { type: Number, default: 0, min: [0, 'Jumlah dukungan tidak boleh negatif'] },
+    didukungOleh: { type: [{ type: Schema.Types.ObjectId, ref: 'Pengguna' }], default: [], select: false },
     tersedia: { type: Boolean, default: true },
 }, { timestamps: true });
 

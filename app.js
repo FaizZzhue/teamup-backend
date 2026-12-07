@@ -3,7 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const mongoose = require('mongoose');
 const logger = require('./Middlewares/logger');
-const { notFoundHandler, errorHandler } = require('./Middlewares/errorHandler');
+const { errorHttp, notFoundHandler, errorHandler } = require('./Middlewares/errorHandler');
 const ruteUtama = require('./Routes');
 const autentikasiRoutes = require('./Routes/autentikasiRoutes');
 const penggunaRoutes = require('./Routes/penggunaRoutes');
@@ -33,14 +33,15 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 const daftarOriginMentah = process.env.CLIENT_URL || process.env.CORS_ORIGIN || 'http://localhost:5173';
-const originDiizinkan = daftarOriginMentah.split(',').map((o) => o.trim()).filter(Boolean);
+const originDiizinkan = daftarOriginMentah.split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean);
 
 const opsiCors = {
     origin(origin, callback) {
-        if (!origin || originDiizinkan.includes('*') || originDiizinkan.includes(origin)) return callback(null, true);
-        return callback(new Error('Origin tidak diizinkan oleh kebijakan CORS'));
+        const normalOrigin = origin ? origin.replace(/\/+$/, '') : '';
+        if (!origin || originDiizinkan.includes('*') || originDiizinkan.includes(normalOrigin)) return callback(null, true);
+        return callback(errorHttp(403, 'Origin tidak diizinkan oleh kebijakan CORS'));
     },
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true,
 };
@@ -56,14 +57,20 @@ app.use((req, res, next) => {
 });
 
 let janjiKoneksi = null;
+mongoose.connection.on('disconnected', () => {
+    janjiKoneksi = null;
+});
+
 async function hubungkanDB() {
     if (mongoose.connection.readyState === 1) return mongoose.connection;
 
     const mongoUri = process.env.MONGODB_URI;
     if (!mongoUri) throw new Error('Variabel lingkungan MONGODB_URI belum diatur pada file .env');
 
+    if (mongoose.connection.readyState === 0) janjiKoneksi = null;
+
     if (!janjiKoneksi) {
-        janjiKoneksi = mongoose.connect(mongoUri)
+        janjiKoneksi = mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000, maxPoolSize: 10 })
             .then((conn) => {
                 console.log(`Terhubung ke MongoDB: ${conn.connection.host}/${conn.connection.name}`);
                 return conn.connection;
@@ -79,7 +86,7 @@ async function hubungkanDB() {
 // Halaman utama API (publik): menampilkan status layanan, ringkasan jumlah data real-time, dan daftar endpoint
 app.get('/', async (req, res, next) => {
     try {
-        if (process.env.VERCEL && mongoose.connection.readyState !== 1) await hubungkanDB();
+        if (mongoose.connection.readyState !== 1) await hubungkanDB();
 
         const statusDb = ['terputus', 'terhubung', 'menghubungkan', 'memutus'];
         const terhubung = mongoose.connection.readyState === 1;
@@ -131,9 +138,9 @@ app.get('/', async (req, res, next) => {
     }
 });
 
-// Serverless Vercel: pastikan koneksi MongoDB siap sebelum rute /api dijalankan
+// Pastikan koneksi MongoDB siap sebelum rute /api dijalankan (penting untuk serverless Vercel)
 app.use('/api', async (req, res, next) => {
-    if (process.env.VERCEL && mongoose.connection.readyState !== 1) {
+    if (mongoose.connection.readyState !== 1) {
         try {
             await hubungkanDB();
         } catch (err) {

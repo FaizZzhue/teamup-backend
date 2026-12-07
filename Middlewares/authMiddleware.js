@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
 const Pengguna = require('../Models/Pengguna');
 const { errorHttp } = require('./errorHandler');
 
@@ -16,6 +17,7 @@ async function verifikasiToken(req, res, next) {
         if (!process.env.JWT_SECRET) return next(errorHttp(500, 'JWT_SECRET belum dikonfigurasi pada server'));
 
         const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+        if (!payload?.id || !mongoose.Types.ObjectId.isValid(payload.id)) return next(errorHttp(401, 'Token autentikasi tidak valid'));
         const pengguna = await Pengguna.findById(payload.id);
         if (!pengguna) return next(errorHttp(401, 'Pengguna terkait token tidak ditemukan'));
 
@@ -35,6 +37,7 @@ async function autentikasiOpsional(req, res, next) {
         if (!token || !process.env.JWT_SECRET) return next();
 
         const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+        if (!payload?.id || !mongoose.Types.ObjectId.isValid(payload.id)) return next();
         const pengguna = await Pengguna.findById(payload.id);
         if (pengguna) req.pengguna = pengguna;
         return next();

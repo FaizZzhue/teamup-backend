@@ -3,6 +3,7 @@ const Kecocokan = require('../Models/Kecocokan');
 const Pengguna = require('../Models/Pengguna');
 const Tim = require('../Models/Tim');
 const Rekrutmen = require('../Models/Rekrutmen');
+const Kompetisi = require('../Models/Kompetisi');
 const Notifikasi = require('../Models/Notifikasi');
 const { errorHttp } = require('../Middlewares/errorHandler');
 const { formatGalatMongoose } = require('./penggunaController');
@@ -15,7 +16,7 @@ async function kirimUndangan(req, res, next) {
         const idPenerima = body.idPenerima || body.penerima;
         const idTim = body.idTim || body.tim || null;
         const idRekrutmen = body.idRekrutmen || body.rekrutmen || null;
-        const { pesan = '', skorKecocokan } = body;
+        const { pesan = '' } = body;
 
         if (!idPenerima || !mongoose.Types.ObjectId.isValid(idPenerima)) return next(errorHttp(400, 'ID kandidat penerima (idPenerima) wajib diisi dan valid'));
         if (req.pengguna._id.equals(idPenerima)) return next(errorHttp(400, 'Anda tidak dapat mengirim undangan ke diri sendiri'));
@@ -33,7 +34,7 @@ async function kirimUndangan(req, res, next) {
             const tim = await Tim.findById(idTim);
             if (!tim) return next(errorHttp(404, 'Tim tidak ditemukan'));
             if (!tim.ketua.equals(req.pengguna._id)) return next(errorHttp(403, 'Hanya ketua tim yang dapat mengirim undangan tim'));
-            if (tim.anggota.some((a) => a.pengguna.equals(idPenerima) && a.status === 'aktif')) {
+            if (tim.anggota.some((a) => a.pengguna && a.pengguna.equals(idPenerima) && a.status === 'aktif')) {
                 return next(errorHttp(409, 'Kandidat sudah menjadi anggota aktif tim ini'));
             }
             timTerpilih = tim._id;
@@ -45,22 +46,30 @@ async function kirimUndangan(req, res, next) {
             const rekrutmen = await Rekrutmen.findById(idRekrutmen);
             if (!rekrutmen) return next(errorHttp(404, 'Postingan rekrutmen tidak ditemukan'));
             if (!rekrutmen.ketua.equals(req.pengguna._id)) return next(errorHttp(403, 'Hanya ketua rekrutmen yang dapat mengirim undangan'));
+            if (rekrutmen.status !== 'terbuka') return next(errorHttp(400, 'Lowongan rekrutmen ini sudah ditutup'));
+            if (timTerpilih && rekrutmen.tim && !rekrutmen.tim.equals(timTerpilih)) {
+                return next(errorHttp(400, 'idTim tidak cocok dengan tim milik rekrutmen tersebut'));
+            }
             rekrutmenTerpilih = rekrutmen._id;
-            if (!timTerpilih && rekrutmen.tim) timTerpilih = rekrutmen.tim;
+            if (!timTerpilih && rekrutmen.tim) {
+                const timRek = await Tim.findById(rekrutmen.tim);
+                if (timRek && timRek.anggota.some((a) => a.pengguna && a.pengguna.equals(idPenerima) && a.status === 'aktif')) {
+                    return next(errorHttp(409, 'Kandidat sudah menjadi anggota aktif tim ini'));
+                }
+                timTerpilih = rekrutmen.tim;
+            }
             if (!namaTujuan) namaTujuan = rekrutmen.judul;
         }
 
         const cekDuplikat = { pengirim: req.pengguna._id, penerima: idPenerima, status: 'menunggu' };
         if (timTerpilih) cekDuplikat.tim = timTerpilih;
-        if (rekrutmenTerpilih) cekDuplikat.rekrutmen = rekrutmenTerpilih;
+        else if (rekrutmenTerpilih) cekDuplikat.rekrutmen = rekrutmenTerpilih;
 
         const sudahAda = await Kecocokan.findOne(cekDuplikat);
         if (sudahAda) return next(errorHttp(409, 'Undangan yang masih menunggu untuk kandidat pada tim/rekrutmen ini sudah ada'));
 
-        // Hitung skorKecocokan otomatis bila tidak dikirim oleh klien
-        const skorAkhir = skorKecocokan !== undefined && skorKecocokan !== null && skorKecocokan !== ''
-            ? Number(skorKecocokan)
-            : hitungSkorKecocokan(req.pengguna, penerima).skorKecocokan;
+        // Selalu hitung skorKecocokan di server agar tidak dapat dipalsukan klien
+        const skorAkhir = hitungSkorKecocokan(req.pengguna, penerima).skorKecocokan;
 
         const kecocokanBaru = await Kecocokan.create({
             pengirim: req.pengguna._id,
@@ -141,34 +150,41 @@ async function responUndangan(req, res, next) {
         if (!kecocokan.penerima.equals(req.pengguna._id)) return next(errorHttp(403, 'Hanya penerima undangan yang dapat merespon undangan ini'));
         if (kecocokan.status !== 'menunggu') return next(errorHttp(400, `Undangan ini sudah direspon dengan status '${kecocokan.status}'`));
 
-        kecocokan.status = status;
-        await kecocokan.save();
-
         let timDiikuti = null;
 
         if (status === 'diterima') {
             let idTimTujuan = kecocokan.tim;
             if (!idTimTujuan && kecocokan.rekrutmen) {
-                const rekrutmen = await Rekrutmen.findById(kecocokan.rekrutmen).select('tim');
+                const rekrutmen = await Rekrutmen.findById(kecocokan.rekrutmen).select('tim status');
+                if (rekrutmen && rekrutmen.status !== 'terbuka') return next(errorHttp(400, 'Lowongan rekrutmen terkait sudah ditutup'));
                 if (rekrutmen && rekrutmen.tim) idTimTujuan = rekrutmen.tim;
             }
 
             if (idTimTujuan) {
                 const tim = await Tim.findById(idTimTujuan);
-                if (tim) {
-                    const peranAnggota = peran && String(peran).trim() ? String(peran).trim() : req.pengguna.spesialisasi || 'Anggota Tim';
-                    const anggotaAda = tim.anggota.find((a) => a.pengguna.equals(req.pengguna._id));
-                    if (anggotaAda) {
-                        anggotaAda.peran = peranAnggota;
-                        anggotaAda.status = 'aktif';
-                    } else {
-                        tim.anggota.push({ pengguna: req.pengguna._id, peran: peranAnggota, status: 'aktif' });
-                    }
-                    await tim.save();
-                    timDiikuti = tim;
+                if (!tim) return next(errorHttp(404, 'Tim terkait undangan sudah tidak tersedia'));
+
+                const dokKomp = tim.kompetisi ? await Kompetisi.findById(tim.kompetisi).select('ukuranTim').lean() : null;
+                const jumlahAktif = tim.anggota.filter((a) => a.status === 'aktif').length;
+                const anggotaAda = tim.anggota.find((a) => a.pengguna && a.pengguna.equals(req.pengguna._id));
+                if ((!anggotaAda || anggotaAda.status !== 'aktif') && dokKomp?.ukuranTim?.maksimal && jumlahAktif >= dokKomp.ukuranTim.maksimal) {
+                    return next(errorHttp(400, `Jumlah anggota tim sudah mencapai batas maksimal kompetisi (${dokKomp.ukuranTim.maksimal})`));
                 }
+
+                const peranAnggota = typeof peran === 'string' && peran.trim() ? peran.trim() : req.pengguna.spesialisasi || 'Anggota Tim';
+                if (anggotaAda) {
+                    anggotaAda.peran = peranAnggota;
+                    anggotaAda.status = 'aktif';
+                } else {
+                    tim.anggota.push({ pengguna: req.pengguna._id, peran: peranAnggota, status: 'aktif' });
+                }
+                await tim.save();
+                timDiikuti = tim;
             }
         }
+
+        kecocokan.status = status;
+        await kecocokan.save();
 
         await Notifikasi.create({
             penerima: kecocokan.pengirim,

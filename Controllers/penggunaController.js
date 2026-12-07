@@ -121,20 +121,27 @@ function bersihkanKeahlian(daftar) {
     return bersih;
 }
 
+function ambilTeksQuery(nilai) {
+    return typeof nilai === 'string' ? nilai.trim() : '';
+}
+
 // GET /api/pengguna (admin): daftar semua pengguna tanpa hash kata sandi
 async function ambilSemuaPengguna(req, res, next) {
     try {
         const { peran, universitas, cari, urutkan, sort, kolom, fields, halaman, page, batas, limit } = req.query;
+        const peranTeks = ambilTeksQuery(peran);
+        const univTeks = ambilTeksQuery(universitas);
+        const cariTeks = ambilTeksQuery(cari);
 
         // 1. Filtering
         const filter = {};
-        if (peran && peran.trim() !== '') {
-            if (!PERAN_VALID.includes(peran.trim())) return next(errorHttp(400, `peran hanya boleh: ${PERAN_VALID.join(', ')}`));
-            filter.peran = peran.trim();
+        if (peranTeks !== '') {
+            if (!PERAN_VALID.includes(peranTeks)) return next(errorHttp(400, `peran hanya boleh: ${PERAN_VALID.join(', ')}`));
+            filter.peran = peranTeks;
         }
-        if (universitas && universitas.trim() !== '') filter.universitas = { $regex: amankanRegex(universitas.trim()), $options: 'i' };
-        if (cari && cari.trim() !== '') {
-            const regex = new RegExp(amankanRegex(cari.trim()), 'i');
+        if (univTeks !== '') filter.universitas = { $regex: amankanRegex(univTeks), $options: 'i' };
+        if (cariTeks !== '') {
+            const regex = new RegExp(amankanRegex(cariTeks), 'i');
             filter.$or = [{ namaLengkap: regex }, { email: regex }, { universitas: regex }];
         }
 
@@ -189,6 +196,7 @@ async function ambilDetailPengguna(req, res, next) {
         if (!mongoose.Types.ObjectId.isValid(id)) return next(errorHttp(400, 'Format ID pengguna tidak valid'));
 
         const pengguna = await Pengguna.findById(id)
+            .select('-email')
             .populate('riwayatKompetisi.kompetisi', 'nama penyelenggara kategori batasPendaftaran')
             .lean();
         if (!pengguna) return next(errorHttp(404, 'Profil pengguna tidak ditemukan'));
@@ -208,12 +216,13 @@ async function ubahProfil(req, res, next) {
 
         const { namaLengkap, universitas, fakultas, jurusan, bio, spesialisasi, keahlian, tersedia, riwayatKompetisi, portofolio, tambahPortofolio, hapusIdPortofolio, daftarHapusPortofolio } = req.body || {};
 
-        if (namaLengkap !== undefined) pengguna.namaLengkap = namaLengkap;
-        if (universitas !== undefined) pengguna.universitas = universitas;
-        if (fakultas !== undefined) pengguna.fakultas = fakultas;
-        if (jurusan !== undefined) pengguna.jurusan = jurusan;
-        if (bio !== undefined) pengguna.bio = bio;
-        if (spesialisasi !== undefined) pengguna.spesialisasi = spesialisasi;
+        const kolomString = { namaLengkap, universitas, fakultas, jurusan, bio, spesialisasi };
+        for (const [kunci, nilai] of Object.entries(kolomString)) {
+            if (nilai !== undefined) {
+                if (typeof nilai !== 'string') return next(errorHttp(400, `Field ${kunci} harus berupa teks (string)`));
+                pengguna[kunci] = nilai;
+            }
+        }
 
         if (keahlian !== undefined) {
             if (!Array.isArray(keahlian)) return next(errorHttp(400, 'Field keahlian harus berupa array string'));
@@ -269,8 +278,11 @@ async function dukungPengguna(req, res, next) {
         if (!mongoose.Types.ObjectId.isValid(id)) return next(errorHttp(400, 'Format ID pengguna tidak valid'));
         if (req.pengguna._id.equals(id)) return next(errorHttp(400, 'Anda tidak dapat memberikan dukungan ke profil sendiri'));
 
-        const target = await Pengguna.findById(id);
+        const target = await Pengguna.findById(id).select('+didukungOleh');
         if (!target) return next(errorHttp(404, 'Profil mahasiswa tidak ditemukan'));
+
+        const sudahMendukung = Array.isArray(target.didukungOleh) && target.didukungOleh.some((uid) => uid.equals(req.pengguna._id));
+        if (sudahMendukung) return next(errorHttp(409, 'Anda sudah pernah memberikan dukungan untuk mahasiswa ini'));
 
         let keahlianDidukung = null;
         if (keahlian !== undefined && keahlian !== null && String(keahlian).trim() !== '') {
@@ -280,7 +292,12 @@ async function dukungPengguna(req, res, next) {
             keahlianDidukung = cocok;
         }
 
-        const diperbarui = await Pengguna.findByIdAndUpdate(id, { $inc: { jumlahDukungan: 1 } }, { new: true });
+        const diperbarui = await Pengguna.findOneAndUpdate(
+            { _id: id, didukungOleh: { $ne: req.pengguna._id } },
+            { $inc: { jumlahDukungan: 1 }, $addToSet: { didukungOleh: req.pengguna._id } },
+            { returnDocument: 'after' },
+        );
+        if (!diperbarui) return next(errorHttp(409, 'Dukungan tidak dapat diproses atau sudah pernah diberikan'));
         return res.status(200).json({
             sukses: true,
             pesan: keahlianDidukung ? `Dukungan untuk keahlian '${keahlianDidukung}' berhasil ditambahkan` : 'Dukungan berhasil ditambahkan',
@@ -297,4 +314,4 @@ async function dukungPengguna(req, res, next) {
     }
 }
 
-module.exports = { ambilSemuaPengguna, ubahPeranPengguna, ambilDetailPengguna, ubahProfil, dukungPengguna, hitungKekuatanProfil, formatGalatMongoose, parseUrutan, parseKolom, pilihKolom };
+module.exports = { ambilSemuaPengguna, ubahPeranPengguna, ambilDetailPengguna, ubahProfil, dukungPengguna, hitungKekuatanProfil, formatGalatMongoose, parseUrutan, parseKolom, pilihKolom, ambilTeksQuery };
