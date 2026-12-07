@@ -17,8 +17,8 @@ BE/
 ├── scripts/
 │   ├── buatAdmin.js   # Skrip server untuk membuat akun admin pertama
 │   └── seed.js        # Skrip pengisi data awal (> 50 dokumen lintas 7 koleksi)
-├── postman/           # Postman Collection & Environment JSON dengan automated tests
-├── app.js             # Entry point Express, CORS, koneksi MongoDB, mount routes & errorHandler
+├── postman/           # Postman Collection JSON (TeamUp.postman_collection.json)
+├── app.js             # Entry point Express, CORS, reconnect MongoDB serverless, routes & errorHandler
 ├── vercel.json        # Konfigurasi deployment Vercel Serverless
 ├── .env.example       # Contoh variabel lingkungan (tanpa rahasia sungguhan)
 └── package.json
@@ -122,10 +122,39 @@ Endpoint daftar (`/api/kompetisi`, `/api/rekrutmen`, `/api/talenta`, `/api/pengg
 
 ---
 
-## 7. Pengujian Otomatis (Postman Collection)
+## 7. Keamanan, Privasi & Integritas Data
 
-Impor kedua file berikut ke Postman:
-- `postman/TEAMUP_Collection.postman_collection.json`
-- `postman/TEAMUP_Local.postman_environment.json`
+- **Privasi Publik**: Endpoint publik (`GET /api/kompetisi`, `GET /api/rekrutmen`, `GET /api/pengguna/:id`) tidak mengekspos `email`, array `disimpanOleh`, maupun daftar `pelamar` milik pengguna lain.
+- **Anti-Spam & Integritas**:
+  - Endorsement (`POST /api/pengguna/:id/dukung`) melacak `didukungOleh` sehingga setiap pengguna hanya dapat mendukung 1 kali per target (`409 Conflict` bila diulang).
+  - `skorKecocokan` pada undangan tim selalu dihitung di server (mengabaikan nilai dari client).
+  - Kapasitas maksimal tim (`Kompetisi.ukuranTim.maksimal`) diverifikasi saat membuat rekrutmen, menerima pelamar, maupun menerima undangan.
+  - `DELETE /api/kompetisi/:id` menolak dengan `409 Conflict` bila kompetisi masih digunakan oleh rekrutmen/tim (arahkan ke status `'arsip'`).
+- **Tahan Query Duplikat & CORS**: Seluruh query string aman terhadap parameter duplikat (`?cari=a&cari=b`), origin CORS dinormalisasi dari trailing slash, dan origin tak dikenal ditolak dengan `403`.
+
+---
+
+## 8. Pengujian Otomatis (Postman Collection)
+
+Impor file koleksi berikut ke Postman:
+- `postman/TeamUp.postman_collection.json`
 
 Pastikan server berjalan (`npm run dev`) dan akun admin sudah dibuat (`npm run create-admin` atau `npm run seed`), lalu jalankan seluruh folder melalui **Collection Runner**.
+
+---
+
+## 9. Deployment ke Vercel (Serverless)
+
+Backend ini sudah dilengkapi `vercel.json` dan mekanisme reconnect otomatis MongoDB (`hubungkanDB()` dengan `serverSelectionTimeoutMS: 5000` dan reset koneksi saat `disconnected`).
+
+1. Buat database **MongoDB Atlas** dan tambahkan `0.0.0.0/0` pada **Network Access** agar IP dinamis Vercel Serverless dapat terhubung.
+2. Import repository `BE` ke Vercel sebagai project terpisah.
+3. Atur **Environment Variables** di Dashboard Vercel:
+   ```env
+   MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/teamup?retryWrites=true&w=majority
+   JWT_SECRET=<string-acak-minimal-64-karakter>
+   JWT_EXPIRES_IN=1h
+   CLIENT_URL=https://<domain-frontend-anda>.vercel.app
+   ```
+   *(Untuk mengizinkan lebih dari satu origin, pisahkan dengan koma: `https://fe.vercel.app,http://localhost:5173`.)*
+4. Deploy, lalu verifikasi endpoint `GET https://<domain-backend-anda>.vercel.app/` mengembalikan `"database": "terhubung"`.
