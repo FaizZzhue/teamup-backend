@@ -67,10 +67,18 @@ async function isiDataAwal() {
             'Intan Permata', 'Yoga Prasetyo', 'Laila Rahmawati', 'Andika Nugraha', 'Zahra Aulia',
         ];
 
+        const EMAIL_KHUSUS = {
+            'Achmad Faiz Yudha Ramadhan': 'faiz.mahasiswa@mhs.mdp.ac.id',
+            'Rayhan Primal': 'rayhan.mahasiswa@mhs.mdp.ac.id',
+            'M Rezki Riopaldy': 'rezki.mahasiswa@mhs.mdp.ac.id',
+            'Siti Chairunnisah Suyta': 'nisa.mahasiswa@mhs.mdp.ac.id',
+        };
+
         const daftarMahasiswa = [];
         for (let i = 0; i < namaMahasiswa.length; i++) {
             const nama = namaMahasiswa[i];
             const slug = nama.toLowerCase().replace(/[^a-z0-9]+/g, '.');
+            const email = EMAIL_KHUSUS[nama] || `${slug}@mhs.mdp.ac.id`;
             const keahlian = DAFTAR_KEAHLIAN[i % DAFTAR_KEAHLIAN.length];
             const spesialisasi = DAFTAR_SPESIALISASI[i % DAFTAR_SPESIALISASI.length];
             const universitas = DAFTAR_UNIVERSITAS[i % DAFTAR_UNIVERSITAS.length];
@@ -78,8 +86,8 @@ async function isiDataAwal() {
 
             const mhs = await Pengguna.create({
                 namaLengkap: nama,
-                email: `${slug}@mhs.mdp.ac.id`,
-                kataSandi: 'Password123!',
+                email,
+                kataSandi: 'TeamupPass2026!',
                 peran: 'mahasiswa',
                 universitas,
                 fakultas: 'Fakultas Ilmu Komputer dan Rekayasa',
@@ -198,7 +206,7 @@ async function isiDataAwal() {
 
         console.log('Data awal berhasil diisi ke MongoDB!');
         console.log(`pengguna: ${daftarMahasiswa.length + 1} | kompetisi: ${daftarKompetisi.length} | tim: ${daftarTim.length} | rekrutmen: ${daftarRekrutmen.length} | kecocokan: 4 | notifikasi: 5 | pesan: 4`);
-        console.log(`Akun cepat -> Admin: admin@teamup.ac.id / AdminTeamup123! | Mahasiswa: ${daftarMahasiswa[0].email} / Password123!`);
+        console.log(`Akun cepat -> Admin: admin@teamup.ac.id / AdminTeamup123! | Mahasiswa: nisa.mahasiswa@mhs.mdp.ac.id & faiz.mahasiswa@mhs.mdp.ac.id / TeamupPass2026!`);
     } catch (err) {
         console.error('Gagal mengisi data awal:', err.message);
         process.exitCode = 1;
