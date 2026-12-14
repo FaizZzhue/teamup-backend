@@ -23,6 +23,7 @@ function ringkasPengguna(dokumen) {
         universitas: pengguna.universitas,
         fakultas: pengguna.fakultas,
         jurusan: pengguna.jurusan,
+        fotoProfil: pengguna.fotoProfil || '',
         spesialisasi: pengguna.spesialisasi,
         tersedia: pengguna.tersedia,
         kekuatanProfil,

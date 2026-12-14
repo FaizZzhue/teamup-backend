@@ -214,9 +214,9 @@ async function ubahProfil(req, res, next) {
         const pengguna = await Pengguna.findById(req.pengguna._id);
         if (!pengguna) return next(errorHttp(404, 'Pengguna tidak ditemukan'));
 
-        const { namaLengkap, universitas, fakultas, jurusan, bio, spesialisasi, keahlian, tersedia, riwayatKompetisi, portofolio, tambahPortofolio, hapusIdPortofolio, daftarHapusPortofolio } = req.body || {};
+        const { namaLengkap, universitas, fakultas, jurusan, bio, fotoProfil, spesialisasi, keahlian, tersedia, riwayatKompetisi, portofolio, tambahPortofolio, hapusIdPortofolio, daftarHapusPortofolio } = req.body || {};
 
-        const kolomString = { namaLengkap, universitas, fakultas, jurusan, bio, spesialisasi };
+        const kolomString = { namaLengkap, universitas, fakultas, jurusan, bio, fotoProfil, spesialisasi };
         for (const [kunci, nilai] of Object.entries(kolomString)) {
             if (nilai !== undefined) {
                 if (typeof nilai !== 'string') return next(errorHttp(400, `Field ${kunci} harus berupa teks (string)`));

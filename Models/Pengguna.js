@@ -30,6 +30,20 @@ const skemaPengguna = new Schema({
     fakultas: { type: String, trim: true, default: '', maxlength: [150, 'Nama fakultas maksimal 150 karakter'] },
     jurusan: { type: String, trim: true, default: '', maxlength: [150, 'Nama jurusan maksimal 150 karakter'] },
     bio: { type: String, trim: true, default: '', maxlength: [500, 'Bio maksimal 500 karakter'] },
+    fotoProfil: {
+        type: String,
+        trim: true,
+        default: '',
+        validate: {
+            validator(v) {
+                if (!v) return true;
+                if (/^https?:\/\/.+/i.test(v)) return v.length <= 500;
+                if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(v)) return v.length <= 45000;
+                return false;
+            },
+            message: 'Foto profil harus berupa URL gambar valid (http/https) atau gambar terkompresi maksimal 32 KB',
+        },
+    },
     spesialisasi: { type: String, trim: true, default: '', maxlength: [120, 'Spesialisasi maksimal 120 karakter'] },
     keahlian: { type: [{ type: String, trim: true, maxlength: [60, 'Nama keahlian maksimal 60 karakter'] }], default: [] },
     portofolio: { type: [skemaPortofolio], default: [] },
